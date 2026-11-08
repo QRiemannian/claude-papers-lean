@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # tools/check.sh — K's one command (FAN-OUT-PLAN-v1 §4 step 7). Six checks; writes
-# manifests/build-<short-sha|NOGIT>.json; exits non-zero on any failure.
+# manifests/build-<short-sha|NOGIT>-<stamp>.json; exits non-zero on any failure.
 # One git read, the full run's dirty-tree refusal (named in the install note below); the commit is read from
 # .git files directly.
 #   COMPARATOR_BIN        default ~/Claude/projects/comparator/.lake/build/bin/comparator
 #   COMPARATOR_LANDRUN    real landrun (Linux) — on macOS only scripts/fake-landrun.sh exists, which does NOT sandbox
 #   COMPARATOR_LEAN4EXPORT default ~/Claude/projects/comparator/.lake/packages/lean4export/.lake/build/bin/lean4export
 #
-# Usage:  bash tools/check.sh                   the full run: six checks over every unit -> manifests/build-<sha>.json;
+# Usage:  bash tools/check.sh                   the full run: six checks over every unit -> manifests/build-<sha>-<stamp>.json;
 #                                               the build check runs the default target, then every [[lean_lib]] of
 #                                               lakefile.toml by name, then every unit's Solution module by name;
 #                                               on a dirty tree it refuses: exit 2, no manifest, the dirty paths named
 #         bash tools/check.sh --unit <path>     the per-unit arms on ONE unit directory (e.g. RiemannZeta/SmallArith):
 #                                               lake build of the unit's Challenge and Solution modules by name, then
 #                                               no sorry / no axiom, axioms, Comparator, digest, retired names ->
-#                                               manifests/unit-<Module.Path>-<sha>.json
-#         --allow-dirty                         the hand declares the tree dirty: build-<sha>-dirty.json
-#                                               (unit-<Module.Path>-<sha>-dirty.json with --unit), "dirty_declared": true
+#                                               manifests/unit-<Module.Path>-<s8>-<stamp>.json
+#         --allow-dirty                         the hand declares the tree dirty: build-<sha>-<stamp>-dirty.json
+#                                               (unit-<Module.Path>-<s8>-<stamp>-dirty.json with --unit), "dirty_declared": true
 #         -h | --help                           this text; exit 0
 #
 # Install note (governor sitting 71, R2: UPGRADE-685 (a) and (c); installed 2026-10-28 by the orchestrator-aide at
@@ -41,6 +41,14 @@
 # by name before its axioms arm reads them — `lake build <Unit>.Challenge`, then `lake build <Unit>.Solution` where
 # Solution.lean exists — runs both, fails on any non-zero exit (the lake_build row), and writes each target's exit into
 # "build_targets". Under --unit there is no pin check and no default or lib target.
+# Install note (UPGRADE-708, governor sitting 82; installed 2026-11-08 by the orchestrator-aide at Orchestrator A's word): a
+# manifest is keyed by what it checks and when. --unit writes unit-<Module.Path>-<s8>-<stamp>.json, where <s8> is the
+# first 8 hex of the sha256 this manifest's own "file_hashes" records for <unit>/Solution.lean (NOSOLUTION where the
+# unit has none); the full run writes build-<sha>-<stamp>.json, its commit being the object it checked because it
+# refuses a dirty tree; <stamp> is the run's clock as YYYYMMDDTHHMMSSZ. The commit stays inside every manifest as
+# "commit". Two K runs on one commit write two files, so the manifest count equals the K-run count. Manifests written
+# before this note keep their names and stay the record (claude-papers-lean: 35 per-unit manifests under the commit
+# key for 36 K runs, one unit's two runs sharing a key).
 set -uo pipefail
 UNIT=""; ALLOW_DIRTY=0
 usage() { sed -n '/^# Usage:/,/^#         -h/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
@@ -252,14 +260,18 @@ nr=$(wc -l < "$TMP/retired" | tr -d ' ')
 if [ "$nr" = 0 ]; then res retired_names PASS "0 hits for the four retired names"
 else cat "$TMP/retired"; res retired_names FAIL "$nr hit(s) for retired names"; fi
 
-# manifest
+# manifest, keyed by the object checked and the clock (UPGRADE-708); the commit is recorded inside as "commit"
 mkdir -p manifests
-if [ -n "$UNIT" ]; then MAN="manifests/unit-$(printf '%s' "$UNIT" | tr '/' '.')-$COMMIT"; else MAN="manifests/build-$COMMIT"; fi
-[ $ALLOW_DIRTY -eq 1 ] && MAN="$MAN-dirty"
-MAN="$MAN.json"
 printf '%s\n' "${RES[@]}" > "$TMP/results"
 find "${SCOPE[@]}" \( -path ./.lake -o -path ./.git -o -path ./manifests \) -prune -o -type f \( -name '*.lean' -o -name '*.json' -o -name '*.yaml' -o -name '*.toml' -o -name 'lean-toolchain' -o -name '*.sh' \) -print \
   | sort | while IFS= read -r f; do printf '%s\t%s\n' "$f" "$(shasum -a 256 "$f" | cut -d' ' -f1)"; done > "$TMP/hashes"
+STAMP="$(printf '%s' "$CLOCK" | tr -d ':-')"
+if [ -n "$UNIT" ]; then
+  S8="$(awk -F'\t' -v f="./$UNIT/Solution.lean" '$1 == f { print substr($2, 1, 8) }' "$TMP/hashes")"
+  MAN="manifests/unit-$(printf '%s' "$UNIT" | tr '/' '.')-${S8:-NOSOLUTION}-$STAMP"
+else MAN="manifests/build-$COMMIT-$STAMP"; fi
+[ $ALLOW_DIRTY -eq 1 ] && MAN="$MAN-dirty"
+MAN="$MAN.json"
 python3 -I - "$MAN" "$CLOCK" "$COMMIT" "$TOOLCHAIN" "$LAKEFILE_REV" "$BUILD_S" "$FAIL" "$TMP" "$UNIT" "$ALLOW_DIRTY" <<'PY'
 import sys,json,re,os
 man,clock,commit,tc,rev,bs,fail,tmp,unit,dirty=sys.argv[1:11]

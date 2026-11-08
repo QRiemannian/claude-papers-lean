@@ -2,6 +2,8 @@
 
 *Skeleton seeded 2026-10-30 (`date -u`) by the orchestrator-aide at Orchestrator A's brief, in the table form of `lean-papers/ledger/STATUS.md`. Rows are added by the M seat. CO writes a row's build disposition from a build manifest only.*
 
+*Manifest key changed 2026-11-08 (UPGRADE-708, governor sitting 82): from this commit a manifest is keyed `unit-<Module.Path>-<s8>-<stamp>.json` — the unit's Solution digest and the run clock, the commit inside as `"commit"` — so the manifest count equals the K-run count. The 35 per-unit manifests written before it carry the commit key and stay as written: 36 K runs, U3's two runs (`G5/WordLevel`) sharing `unit-G5.WordLevel-cc293e8.json`.*
+
 ## No. 1 — *The Realized Trace Set of the Hecke Group G(5)* (statements from the dig's record; no served edition yet)
 
 | row | unit | theorem(s) | disposition | evidence |
